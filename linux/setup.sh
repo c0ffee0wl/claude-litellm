@@ -1312,13 +1312,14 @@ if [ "$WITH_GATEWAY" = "true" ]; then
     if [ -n "${AZURE_OPENAI_API_KEY:-}" ] && [ -n "${AZURE_RESOURCE_ENDPOINT:-}" ]; then
         # The GPT-6 generation. Each id must exist as a model_name in
         # litellm-config.yaml, whose router fallbacks degrade a missing or
-        # failing GPT-6 deployment onto GPT-5.6 — so a box whose Azure resource
-        # lacks one of these still works (CLAUDE.md > "Model naming").
+        # failing deployment onto an older model (router_settings.fallbacks) —
+        # so a box whose Azure resource lacks one of these still works
+        # (CLAUDE.md > "Model naming").
         update_profile_export "ANTHROPIC_DEFAULT_HAIKU_MODEL"  "azure/gpt-6-luna"
         update_profile_export "ANTHROPIC_DEFAULT_SONNET_MODEL" "azure/gpt-6.1-terra"
         update_profile_export "ANTHROPIC_DEFAULT_OPUS_MODEL"   "azure/gpt-6.1-sol"
         # fable = the premium tier, never auto-selected (by far the costliest)
-        update_profile_export "ANTHROPIC_DEFAULT_FABLE_MODEL"  "azure/gpt-6-astra"
+        update_profile_export "ANTHROPIC_DEFAULT_FABLE_MODEL"  "azure/gpt-6.2-astra"
         # Believed context window: CC assumes 200K for unrecognized gateway
         # ids and no documented knob raises it (anthropics/claude-code#68522).
         # This undocumented pair does (issue-thread workaround, deploy-verified

@@ -6,7 +6,7 @@ It runs on Debian (Bash) and Kali (zsh or Bash) as a regular user. There are no 
 
 ## Quick start
 
-**Before you run**: the baseline `linux/configs/litellm-config.yaml` expects Azure deployments named exactly `gpt-6.1-terra` (Sonnet), `gpt-6.1-sol` (Opus), `gpt-6-luna` (Haiku and all background work) and `gpt-6-astra` (Fable, the premium tier Claude Code never selects on its own). It also keeps `gpt-5.6-terra`, `gpt-5.6-luna` and `gpt-5.6-sol` as fallback targets: if a GPT-6 deployment is missing or failing, LiteLLM retries the request on the previous generation, so a resource with only some of the new deployments still works. If your deployment names differ, edit that YAML first. If you have no Azure account, setup still finishes; see below.
+**Before you run**: the baseline `linux/configs/litellm-config.yaml` expects Azure deployments named exactly `gpt-6.1-terra` (Sonnet), `gpt-6.1-sol` (Opus), `gpt-6-luna` (Haiku and all background work) and `gpt-6.2-astra` (Fable, the premium tier Claude Code never selects on its own). It also keeps `gpt-6-astra` (Fable's previous model) and `gpt-5.6-terra`, `gpt-5.6-luna` and `gpt-5.6-sol` as fallback targets: if a newer deployment is missing or failing, LiteLLM retries the request on the previous generation, so a resource with only some of the new deployments still works. If your deployment names differ, edit that YAML first. If you have no Azure account, setup still finishes; see below.
 
 ```bash
 cd ~
@@ -47,7 +47,7 @@ Claude Code  ──►  http://127.0.0.1:4000 (LiteLLM /v1/messages)  ──► 
 ```
 
 - **LiteLLM** runs as a systemd user service on port 4000 (LiteLLM's default).
-- **Model naming**: Claude Code asks for the upstream id directly (`azure/gpt-6.1-terra` for Sonnet, `azure/gpt-6.1-sol` for Opus, `azure/gpt-6-luna` for Haiku, `azure/gpt-6-astra` for Fable — the premium tier) via `ANTHROPIC_DEFAULT_{HAIKU,SONNET,OPUS,FABLE}_MODEL` in `~/.profile`. LiteLLM's `model_list` supplies the Azure endpoint and key but adds no alias layer, and it targets Azure's v1 surface (`…/openai/v1`) so every request goes out through the Responses API. Anthropic's `/v1/messages` format stays intact the whole way.
+- **Model naming**: Claude Code asks for the upstream id directly (`azure/gpt-6.1-terra` for Sonnet, `azure/gpt-6.1-sol` for Opus, `azure/gpt-6-luna` for Haiku, `azure/gpt-6.2-astra` for Fable — the premium tier) via `ANTHROPIC_DEFAULT_{HAIKU,SONNET,OPUS,FABLE}_MODEL` in `~/.profile`. LiteLLM's `model_list` supplies the Azure endpoint and key but adds no alias layer, and it targets Azure's v1 surface (`…/openai/v1`) so every request goes out through the Responses API. Anthropic's `/v1/messages` format stays intact the whole way.
 - **Model discovery**: `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1` is on, so `/model` lists the proxy's models — every one from Claude Code 2.1.323, only `claude-*`/`anthropic-*`-named ones before — once the installed LiteLLM is 1.95.0 or newer. Any id also works typed in full (`/model azure/gpt-6-luna`). `.env.example` has the upstream doc link.
 - **Auth**: a `sk-…` master key is auto-generated on first run, stored in `~/.config/litellm/env` (mode 600) and in `~/.profile` as `ANTHROPIC_AUTH_TOKEN`.
 - **Observability**: bundled LiteLLM admin UI at <http://127.0.0.1:4000/ui/>. Log in as `admin` with the `ANTHROPIC_AUTH_TOKEN` from `~/.profile`. It is backed by the Postgres instance Phase 6 provisions, so spend tracking, virtual keys, persistent logs, and `/ui` model management are all on by default.

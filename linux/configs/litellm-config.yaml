@@ -41,11 +41,12 @@ model_list:
   #
   # Rates are Azure Data Zone Standard, EU zone: Sweden Central sits inside the
   # Azure EU Data Boundary, so a DataZoneStandard deployment there bills the `DZ`
-  # meters. Verified 2026-11-13 against the Azure retail feed — $/1M tokens,
+  # meters. Verified 2026-12-02 against the Azure retail feed — $/1M tokens,
   # short context (in / cached-in / cache-wr / out), long context (>272k) second:
   #     gpt-6.1-terra  1.20 / 0.06  / 1.50  /  6.00  |  2.40 / 0.12  / 3.00 /  9.00
   #     gpt-6-luna     0.12 / 0.012 / 0.15  /  0.60  |  0.24 / 0.024 / 0.30 /  0.90
   #     gpt-6.1-sol    2.40 / 0.12  / 3.00  / 12.00  |  4.80 / 0.24  / 6.00 / 18.00
+  #     gpt-6.2-astra  9.60 / 0.48  / 12.0  / 48.00  |  19.2 / 0.96  / 24.0 / 72.00
   #     gpt-6-astra    12.0 / 1.20  / 15.0  / 60.00  |  24.0 / 2.40  / 30.0 / 90.00
   #     gpt-5.6-terra  2.20 / 0.22  / 2.75  / 13.20  |  4.40 / 0.44  / 5.50 / 19.80
   #     gpt-5.6-luna   0.22 / 0.022 / 0.275 /  1.32  |  0.44 / 0.044 / 0.55 /  1.98
@@ -56,26 +57,31 @@ model_list:
   # meter-name grammar (which differs between GPT-5.6 and GPT-6), and a second
   # recipe here would drift from it. Re-run it when the deployment type or zone
   # changes (the script takes --scope Gl / --region), and after any model_list
-  # change. Meter dates newer than 2026-10-01 mean Azure repriced.
+  # change. Meter dates newer than the verification date above mean Azure
+  # repriced.
   #
   # TIERS AND FALLBACKS. setup.sh Phase 5a points Claude Code's four aliases at
   # the GPT-6 generation: haiku -> gpt-6-luna (also every background call:
   # titles, compaction summaries, the Explore subagent), sonnet -> gpt-6.1-terra,
-  # opus -> gpt-6.1-sol, fable -> gpt-6-astra (premium, never auto-selected).
-  # The GPT-5.6 entries stay as FALLBACK TARGETS only (router_settings.fallbacks
-  # below): an Azure deployment that is missing, renamed, retired or failing
-  # degrades a request onto the previous generation instead of failing it — the
-  # haiku slot most of all, since a dead background model breaks compaction.
-  # A fallback only helps while its target deployment exists in Azure; when the
-  # 5.6 deployments are deleted, its entries can go too (drop the fallbacks
-  # first). Every Public Model Name here is ALSO the Azure deployment name the
-  # `openai/` route sends as `model` — keep the two identical.
+  # opus -> gpt-6.1-sol, fable -> gpt-6.2-astra (premium, never auto-selected).
+  # The GPT-5.6 entries and gpt-6-astra stay as FALLBACK TARGETS only
+  # (router_settings.fallbacks below): an Azure deployment that is missing,
+  # renamed, retired or failing degrades a request onto an older model instead
+  # of failing it — the haiku slot most of all, since a dead background model
+  # breaks compaction. Older is not always cheaper (gpt-6-astra bills above
+  # gpt-6.2-astra — see the table), nor longer-lived: per LiteLLM's model map
+  # Azure retires gpt-6.2-astra on 2027-11-17, before gpt-6-astra
+  # (2028-01-11), so re-check fable's tier before then.
+  # A fallback only helps while its target deployment exists in Azure; when
+  # the old deployments are deleted, their entries can go too (drop the
+  # fallbacks first). Every Public Model Name here is ALSO the Azure deployment
+  # name the `openai/` route sends as `model` — keep the two identical.
   #
   # Per-deployment capability fields (max_input_tokens, supports_*_reasoning_
   # effort) pin what LiteLLM would otherwise only learn from the model map it
   # fetches at startup — the wheel's bundled fallback map may predate a model
   # (1.108.0's lacks gpt-6.1-terra), and a failed fetch would then silently
-  # downgrade effort: max to `high`. gpt-6-astra pins
+  # downgrade effort: max to `high`. Both astra entries pin
   # supports_max_reasoning_effort: false because Azure's map entry says so while
   # the OPENAI entry (which the `openai/` route reads) says true — sending
   # `max` would 400.
@@ -142,7 +148,30 @@ model_list:
   # Premium tier — Claude Code's `fable` alias (ANTHROPIC_DEFAULT_FABLE_MODEL,
   # setup.sh Phase 5a), so `/model fable` and subagent frontmatter
   # `model: fable` land here. Never auto-selected: no background path uses the
-  # fable alias, so its 5x price only applies when asked for.
+  # fable alias, so its premium price only applies when asked for.
+  - model_name: azure/gpt-6.2-astra
+    litellm_params:
+      model: openai/gpt-6.2-astra
+      api_base: os.environ/AZURE_RESOURCE_ENDPOINT
+      api_key: os.environ/AZURE_OPENAI_API_KEY
+    model_info:
+      max_input_tokens: 922000
+      max_output_tokens: 128000
+      supports_reasoning: true
+      supports_xhigh_reasoning_effort: true
+      supports_max_reasoning_effort: false
+      input_cost_per_token: 9.6e-06
+      output_cost_per_token: 4.8e-05
+      cache_read_input_token_cost: 4.8e-07
+      cache_creation_input_token_cost: 1.2e-05
+      input_cost_per_token_above_272k_tokens: 1.92e-05
+      output_cost_per_token_above_272k_tokens: 7.2e-05
+      cache_read_input_token_cost_above_272k_tokens: 9.6e-07
+      cache_creation_input_token_cost_above_272k_tokens: 2.4e-05
+
+  # --- Previous generation: fallback targets (see TIERS AND FALLBACKS) -------
+  # gpt-6-astra was fable's tier until 2026-12: gpt-6.2-astra's fallback,
+  # and still resolvable for shells that have not re-sourced ~/.profile since.
   - model_name: azure/gpt-6-astra
     litellm_params:
       model: openai/gpt-6-astra
@@ -163,7 +192,6 @@ model_list:
       cache_read_input_token_cost_above_272k_tokens: 2.4e-06
       cache_creation_input_token_cost_above_272k_tokens: 3e-05
 
-  # --- Previous generation: fallback targets (see TIERS AND FALLBACKS) -------
   - model_name: azure/gpt-5.6-terra
     litellm_params:
       model: openai/gpt-5.6-terra
@@ -246,10 +274,12 @@ router_settings:
   # Cross-GROUP failover: once a GPT-6 group has exhausted its retries, the
   # request is replayed on the next group in its list (see the TIERS AND
   # FALLBACKS note above model_list). Each chain ends on a tier that is billed
-  # at its own rates, so a fallback can never be mis-costed. Only the four
-  # primary groups fall back; the 5.6 targets fail as they are, so no chain
-  # can loop. A degraded request is NOT visible in the statusline (it shows
-  # the configured upstream from /model/info) — look for the
+  # at its own rates, so a fallback can never be mis-costed. A target's own
+  # fallbacks apply in turn (1.108.0 recurses, skipping groups already tried,
+  # up to max_fallbacks=5 hops) — so fable's chain continues through
+  # gpt-6-astra's. The 5.6 targets fail as they are and the graph is acyclic,
+  # so no chain can loop. A degraded request is NOT visible in the statusline
+  # (it shows the configured upstream from /model/info) — look for the
   # `x-litellm-attempted-fallbacks` response header, the WARNING-level
   # fallback line in `journalctl --user -u litellm`, or the serving model in
   # /ui's spend logs.
@@ -257,6 +287,7 @@ router_settings:
     - azure/gpt-6-luna: [azure/gpt-5.6-luna, azure/gpt-6.1-terra]
     - azure/gpt-6.1-terra: [azure/gpt-5.6-terra]
     - azure/gpt-6.1-sol: [azure/gpt-5.6-sol, azure/gpt-6.1-terra]
+    - azure/gpt-6.2-astra: [azure/gpt-6-astra]
     - azure/gpt-6-astra: [azure/gpt-6.1-sol]
 
 general_settings:

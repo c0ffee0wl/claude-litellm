@@ -12,15 +12,20 @@ Meter names follow a fixed grammar, e.g.
     │   │    │       │      │   └─ scope:  Gl (Global Standard) | DZ (Data Zone)
     │   │    │       │      └───── tier:   Std (standard) | PP (priority processing)
     │   │    │       └──────────── kind:   Inp | Opt | Cd Inp (cache read) | Cd Wr (cache write)
+    │   │    │                               (`Cd Wr 12hr` = extended-retention cache write: not mapped)
     │   │    └──────────────────── context: ShortCo (<=272k) | LongCo (>272k)
+    │   │                                     (newer meters abbreviate: ShCo | LoCo)
     │   └───────────────────────── model tier
     └───────────────────────────── model family
 
 The model prefix is NOT spelled consistently across families: GPT-5.6 uses
-`5.6 luna`, but the GPT-6 product mixes `6-astra`, `6.1-sol` and `61 terra` in
-one price sheet. meter_prefixes() therefore tries every spelling seen so far;
+`5.6 luna`, but the GPT-6 product mixes `6-astra`, `6.2-astra`, `6.2 astra`,
+`6.1-sol` and `61 terra` in one price sheet. meter_prefixes() therefore tries every spelling seen so far;
 a family that invents a new one surfaces as exit 2 (missing meter), never as a
-guessed rate.
+guessed rate. CONTEXT_ALIASES does the same for the context token. Two meters
+that map onto one key at different prices (e.g. a reprice published under the
+other context spelling while the old meter lingers) also exit 2 rather than
+letting feed order pick the rate.
 
 Only the Std meters map into litellm-config.yaml. All eight model_info keys
 are managed, including the cache-write pair from the `Cd Wr` meters (Azure
@@ -44,7 +49,7 @@ import urllib.parse
 import urllib.request
 
 FEED = "https://prices.azure.com/api/retail/prices"
-PREFIXES_PER_REQUEST = 12
+PREFIXES_PER_REQUEST = 14
 API_VERSION = "2023-01-01-preview"
 
 # (context, kind) -> the key litellm-config.yaml uses under model_info, in the
@@ -61,6 +66,8 @@ KEY_MAP = {
     ("LongCo", "Cd Wr"): "cache_creation_input_token_cost_above_272k_tokens",
 }
 KEY_ORDER = list(KEY_MAP.values())
+# Abbreviated context tokens (newer meters, all families) -> the spelling KEY_MAP uses.
+CONTEXT_ALIASES = {"ShCo": "ShortCo", "LoCo": "LongCo"}
 
 MODEL_RE = re.compile(r"^(?:.*?/)?gpt-(?P<family>[\d.]+)-(?P<tier>.+)$")
 
@@ -90,8 +97,9 @@ def fetch_meters(models: set[tuple[str, str]], region: str) -> list[dict]:
 
     The spellings are OR-ed into as few requests as the feed allows: it
     answers 400 once a filter carries ~25 `contains` clauses (seen at 28), so
-    they go out in chunks of PREFIXES_PER_REQUEST. A model is ~24 meters and
-    the feed pages at 1000, so the inner loop rarely runs twice — it exists for
+    they go out in chunks of PREFIXES_PER_REQUEST — 14 keeps a wide margin
+    under that limit while fitting the current config's 28 spellings into two
+    requests. A model is ~24-30 meters and the feed pages at 1000, so the inner loop rarely runs twice — it exists for
     correctness, with a page cap so a malformed NextPageLink cannot hang a run.
     """
     prefixes = sorted({p for family, tier in models for p in meter_prefixes(family, tier)})
@@ -123,7 +131,8 @@ def parse_meter(name: str, family: str, tier: str) -> tuple[str, str, str, str] 
     parts = name[len(prefix) : -len(suffix)].split()
     if len(parts) < 4:
         return None
-    context, price_tier, scope = parts[0], parts[-2], parts[-1]
+    context = CONTEXT_ALIASES.get(parts[0], parts[0])
+    price_tier, scope = parts[-2], parts[-1]
     return context, " ".join(parts[1:-2]), price_tier, scope
 
 
@@ -135,6 +144,7 @@ def fmt(value: float) -> str:
 def rates_for(model_id: str, family: str, tier: str, items: list[dict], scope: str) -> dict:
     """Pick this model's Std meters out of the shared fetch."""
     per_million: dict[str, float] = {}
+    conflicting: set[str] = set()
     dates: set[str] = set()
     for item in items:
         parsed = parse_meter(item["meterName"], family, tier)
@@ -146,7 +156,10 @@ def rates_for(model_id: str, family: str, tier: str, items: list[dict], scope: s
         key = KEY_MAP.get((context, kind))
         if key is None:  # a meter shape we deliberately do not map
             continue
-        per_million[key] = float(item["retailPrice"])
+        price = float(item["retailPrice"])
+        if key in per_million and per_million[key] != price:
+            conflicting.add(key)
+        per_million[key] = price
         dates.add(str(item.get("effectiveStartDate", ""))[:10])
 
     return {
@@ -155,6 +168,7 @@ def rates_for(model_id: str, family: str, tier: str, items: list[dict], scope: s
         "per_million": per_million,
         "effective": sorted(dates),
         "missing": [k for k in KEY_ORDER if k not in per_million],
+        "conflicting": [k for k in KEY_ORDER if k in conflicting],
     }
 
 
@@ -239,6 +253,8 @@ def main() -> int:
         res = rates_for(model_id, *parsed[model_id], items, args.scope)
         if res["missing"]:
             problems.append(f"{model_id}: no meter for {', '.join(res['missing'])}")
+        if res["conflicting"]:
+            problems.append(f"{model_id}: meters disagree on {', '.join(res['conflicting'])}")
         changes = {
             k: (current.get(k), v)
             for k, v in res["rates"].items()

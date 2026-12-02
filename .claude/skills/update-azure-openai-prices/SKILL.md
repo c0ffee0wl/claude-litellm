@@ -47,7 +47,7 @@ Standard, `--region <name>` for another region.
 |---|---|---|
 | `0` | in sync | Stop and report prices unchanged. A no-op diff wastes the user's review attention. |
 | `1` | drift | Go to Step 2. |
-| `2` | a meter was missing | Azure may not sell that model in this region/scope, the id may not follow `gpt-<family>-<tier>`, or Azure invented yet another meter spelling (GPT-6 already mixes `6-astra`, `6.1-sol` and `61 terra` — extend `meter_prefixes()`). Report which model and stop — never guess a rate. |
+| `2` | a meter was missing, or two meters disagree on one key | Azure may not sell that model in this region/scope, the id may not follow `gpt-<family>-<tier>`, or Azure invented yet another meter spelling (GPT-6 already mixes `6-astra`, `6.1-sol` and `61 terra` — extend `meter_prefixes()`; a new context-token spelling — extend `CONTEXT_ALIASES`). "Meters disagree" means Azure lists the same rate under two spellings at different prices — check the feed by hand for which is current. Report which model and stop — never guess a rate. |
 
 ## Step 2 — apply the new rates
 
